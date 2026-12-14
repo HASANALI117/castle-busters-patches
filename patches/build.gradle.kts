@@ -58,6 +58,20 @@ tasks {
         })
     }
 
+    register<JavaExec>("generateBundleDelta") {
+        description = "Builds a bundle delta. Usage: -Pprimary=<file> -Psecondary=<file> -Ptarget=<file> -Pout=<file> [-Prebuilt=<file>]"
+
+        dependsOn(classes)
+
+        classpath = sourceSets["main"].runtimeClasspath
+        mainClass.set("util.BundleDeltaGeneratorKt")
+        maxHeapSize = "6g"
+        argumentProviders.add(CommandLineArgumentProvider {
+            listOf("primary", "secondary", "target", "out").map { project.property(it).toString() } +
+                listOfNotNull(project.findProperty("rebuilt")?.toString())
+        })
+    }
+
     // Runs D8 on every class in the patches file (the patches and all bundled dependencies)
     // but outputs class files instead of dex, so the check sees the code as it runs on Android,
     // after D8 has replaced methods it backports such as List.of() and Optional.isEmpty().
