@@ -132,3 +132,21 @@ node_modules/
 # Ignore IDEA files
 .idea/
 local.properties
+
+# Game files: never commit APKs, bundles or native libraries of the patched app
+*.apkm
+*.xapk
+*.unity3d
+*.so
+*.dat
+
+# AI assistant files
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+GEMINI.md
+.claude/
+.codex/
+.cursor/
+.gemini/
+.aider*
