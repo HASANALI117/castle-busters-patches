@@ -76,7 +76,6 @@
 #define Angler_RelaxToIdle_addr                0x0500B08C
 #define Projectile_AimCancelOnReturn_addr      0x04F5ECF0 /* static bool get_AimCancelOnReturnEnabled */
 #define Swapper_SetAlternative_addr            0x052D5548
-#define UnitVisual_SetOutlineActive_addr       0x052D951C
 
 /* Fields. */
 #define OBJECT_CACHED_PTR       0x10  /* UnityEngine.Object.m_CachedPtr: 0 once destroyed */

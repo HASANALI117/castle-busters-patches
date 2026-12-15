@@ -44,7 +44,6 @@ void Angler_ShowAimingFromDirection(void *self, int side, Vector2 firingDir, voi
 void Angler_RelaxToIdle(void *self, void *mi);
 bool Projectile_AimCancelOnReturn(void *mi);
 void Swapper_SetAlternative(void *self, bool active, void *mi);
-void UnitVisual_SetOutlineActive(void *self, bool active, void *mi);
 
 /* The game's own UnitVisual methods (stubs.S). */
 void orig_Init(void *self, void *agent, void *mi);
@@ -150,7 +149,6 @@ void legacy_TriggerState(void) {}
 void legacy_OnSelect(void *visual, bool instantWeapon, void *mi) {
     void *a = animator(visual);
     if (a) Animator_SetTrigger(a, HASH_OnSelect, 0);
-    UnitVisual_SetOutlineActive(visual, 1, 0);
 }
 
 void legacy_OnShoot(void *visual, void *mi) {
@@ -225,10 +223,7 @@ void *legacy_GetExplosionParts(void *visual, void *mi) {
 }
 
 /* No death animation: the unit explodes (GetExplosionParts). */
-bool legacy_TryPlayDeath(void *visual, void *mi) {
-    UnitVisual_SetOutlineActive(visual, 0, 0);
-    return 0;
-}
+bool legacy_TryPlayDeath(void *visual, void *mi) { return 0; }
 
 void legacy_ShowAiming(void *visual, int side, bool isValidAimRange, float degree, void *mi) {
     void *angler = find(visual, ANGLER);
