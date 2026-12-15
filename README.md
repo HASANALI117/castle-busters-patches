@@ -55,7 +55,8 @@ java -jar morphe-desktop-*-all.jar patch -p patches-*.mpp -e "Old character desi
 
 A delta is built from the new version's APKM, the 1.16.2 APKM and `il2cpp.cs`, a C# dump of the new version made
 with [Il2CppInspectorRedux](https://github.com/LukeFZ/Il2CppInspectorRedux) from its `libil2cpp.so` and
-`global-metadata.dat`. Builds do not include the layouts of the game's scripts, so they are read from the dump.
+`global-metadata.dat`, as a single file. Builds do not include the layouts of the game's scripts, so they are read
+from the dump's type declarations (`// TypeDefIndex`) and field offset comments.
 
 ```
 ./gradlew :patches:generateOldSkinsDelta -Ptarget=<new version .apkm> -Plegacy=<1.16.2 .apkm> -Pdump=<il2cpp.cs> -Pout=patches/src/main/resources/app/castlebusters/patches/oldskins/datapack-<version>.delta
@@ -63,6 +64,11 @@ with [Il2CppInspectorRedux](https://github.com/LukeFZ/Il2CppInspectorRedux) from
 
 The task ports the 1.16.2 art into the new version's datapack, builds the delta, and checks that applying it
 rebuilds that datapack. Add `-Pported=<file>` to keep the ported datapack. Then add the version to `Constants.kt`.
+
+The task prints a line per unit. A unit reported as `skipped` keeps its new design. Unity's class layouts come from
+`lzma.tpk`, taken from UnityPy. If the task warns that it has none for the version's Unity, replace it with the file
+from a newer UnityPy release. To check a change to the tool, regenerate 1.24.0: the delta must match the committed
+`datapack-1.24.0.delta` byte for byte.
 
 ## Building locally
 
@@ -75,10 +81,10 @@ See the [Morphe documentation](https://github.com/MorpheApp/morphe-documentation
 
 Licensed under the [GNU General Public License v3.0](LICENSE).
 
-The delta generator includes `lzma.tpk` from [UnityPy](https://github.com/K0lb3/UnityPy), Unity's class layouts in
-AssetRipper's TPK format, under the MIT License
-([notice](patches/src/generator/resources/app/castlebusters/generator/unity/lzma.tpk.LICENSE)). It runs on the build
-machine only and is not part of the patches file.
+The delta generator's Unity reader and writer follow the behavior of [UnityPy](https://github.com/K0lb3/UnityPy), and
+it includes UnityPy's `lzma.tpk`, Unity's class layouts in AssetRipper's TPK format, under the MIT License
+([notice](patches/src/generator/resources/app/castlebusters/generator/unity/lzma.tpk.LICENSE)). The generator runs
+on the build machine only and is not part of the patches file.
 
 This project is not affiliated with the developers or publishers of Castle Busters. It contains and distributes no
 game files.
