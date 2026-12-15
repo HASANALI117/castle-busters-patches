@@ -81,17 +81,17 @@ The task prints a line per unit. A unit reported as `skipped` keeps its new desi
 from a newer UnityPy release. To check a change to the tool, regenerate 1.24.0: the delta must match the committed
 `datapack-1.24.0.delta` byte for byte.
 
-The code hooks need the new version's addresses: copy `patches/src/native/oldskins/il2cpp-1.24.0.h` to
-`il2cpp-<version>.h` and update every address, field offset and first instruction in it from the dump and the
-version's `libil2cpp.so`. Then build the hooks with the [Android NDK](https://developer.android.com/ndk) (found
-through `ANDROID_NDK_HOME` or the Android SDK, or given with `-Pndk=<directory>`):
+The code hooks are written in Rust and need the new version's addresses: copy
+`patches/src/native/oldskins/src/il2cpp-1.24.0.rs` to `il2cpp-<version>.rs` and update every address, field offset
+and first instruction in it from the dump and the version's `libil2cpp.so`. Then build the hooks with
+[rustup](https://rustup.rs) installed (it fetches the Rust version the hooks are pinned to):
 
 ```
 ./gradlew :patches:buildOldSkinsHooks -PgameVersion=<version>
 ```
 
 This writes `libil2cpp-<version>.hooks` next to the delta. Both files are committed, so building the patches
-does not need the NDK. Then add the version to `Constants.kt`.
+does not need Rust. Then add the version to `Constants.kt`.
 
 ## Building locally
 
