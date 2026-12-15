@@ -67,9 +67,10 @@ class SerializedFile(val name: String, private val bytes: ByteArray, private val
     val unityVersion: String
     private val targetPlatform: Int
     private val enableTypeTree: Boolean
-    val types: List<SerializedType>
+    private val typeTable = ArrayList<SerializedType>()
+    val types: List<SerializedType> get() = typeTable
     val objects = LinkedHashMap<Long, UnityObject>()
-    private val scriptTypes: List<Pair<Int, Long>>
+    private val scriptTypes = ArrayList<Pair<Int, Long>>()
     val externals: List<FileIdentifier>
     private val refTypes: List<SerializedType>
     private val userInformation: String
@@ -94,7 +95,7 @@ class SerializedFile(val name: String, private val bytes: ByteArray, private val
         targetPlatform = r.i32()
         enableTypeTree = r.u8() != 0
         require(!enableTypeTree) { "$name: files with type trees are not supported" }
-        types = List(r.i32()) { readType(r, false) }
+        repeat(r.i32()) { typeTable += readType(r, false) }
 
         repeat(r.i32()) {
             r.align()
@@ -104,10 +105,10 @@ class SerializedFile(val name: String, private val bytes: ByteArray, private val
             val typeId = r.i32()
             objects[pathId] = UnityObject(this, pathId, typeId, bytes, start.toInt(), size.toInt())
         }
-        scriptTypes = List(r.i32()) {
+        repeat(r.i32()) {
             val index = r.i32()
             r.align()
-            index to r.i64()
+            scriptTypes += index to r.i64()
         }
         externals = List(r.i32()) { FileIdentifier(r.cString(), r.bytes(16), r.i32(), r.cString()) }
         refTypes = List(r.i32()) { readType(r, true) }
@@ -143,6 +144,31 @@ class SerializedFile(val name: String, private val bytes: ByteArray, private val
         val obj = UnityObject(this, pathId, template.typeId, EMPTY, 0, 0)
         objects[pathId] = obj
         obj.save(tree)
+        return obj
+    }
+
+    /**
+     * The type of MonoBehaviours that run the script at ([scriptFileId], [scriptPathId]), a PPtr
+     * from this file, with the hashes of the script's layout; added if the file has none yet.
+     */
+    fun scriptType(scriptFileId: Int, scriptPathId: Long, scriptId: ByteArray, oldTypeHash: ByteArray): Int {
+        var script = scriptTypes.indexOf(scriptFileId to scriptPathId)
+        if (script < 0) {
+            script = scriptTypes.size
+            scriptTypes += scriptFileId to scriptPathId
+        }
+        val existing = typeTable.indexOfFirst { it.classId == MONO_BEHAVIOUR && it.scriptTypeIndex == script }
+        if (existing >= 0) return existing
+        typeTable += SerializedType(MONO_BEHAVIOUR, false, script, scriptId, oldTypeHash)
+        return typeTable.size - 1
+    }
+
+    /** Adds an object of type [typeId] holding [data] as it is. */
+    fun addRaw(pathId: Long, typeId: Int, data: ByteArray): UnityObject {
+        require(pathId !in objects) { "$name already has an object $pathId" }
+        val obj = UnityObject(this, pathId, typeId, EMPTY, 0, 0)
+        obj.data = data
+        objects[pathId] = obj
         return obj
     }
 
@@ -213,6 +239,7 @@ const val TRANSFORM = 4
 const val MATERIAL = 21
 const val TEXTURE_2D = 28
 const val ANIMATION_CLIP = 74
+const val LINE_RENDERER = 120
 const val ANIMATOR_CONTROLLER = 91
 const val ANIMATOR = 95
 const val ANIMATION = 111
@@ -230,6 +257,7 @@ private val CLASS_NAMES = mapOf(
     MATERIAL to "Material",
     TEXTURE_2D to "Texture2D",
     ANIMATION_CLIP to "AnimationClip",
+    LINE_RENDERER to "LineRenderer",
     ANIMATOR_CONTROLLER to "AnimatorController",
     ANIMATOR to "Animator",
     ANIMATION to "Animation",

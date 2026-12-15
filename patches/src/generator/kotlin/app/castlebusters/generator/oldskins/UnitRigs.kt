@@ -1,12 +1,14 @@
 package app.castlebusters.generator.oldskins
 
-import app.castlebusters.generator.unity.ANIMATION
+import app.castlebusters.generator.unity.ANIMATION_CLIP
 import app.castlebusters.generator.unity.ANIMATOR_CONTROLLER
 import app.castlebusters.generator.unity.ANIMATOR_OVERRIDE_CONTROLLER
 import app.castlebusters.generator.unity.MATERIAL
 import app.castlebusters.generator.unity.PPtrMap
 import app.castlebusters.generator.unity.SPRITE
 import app.castlebusters.generator.unity.SPRITE_RENDERER
+import app.castlebusters.generator.unity.SerializedFile
+import app.castlebusters.generator.unity.TEXTURE_2D
 import app.castlebusters.generator.unity.UnityObject
 import app.castlebusters.generator.unity.list
 import app.castlebusters.generator.unity.map
@@ -17,48 +19,57 @@ import app.castlebusters.generator.unity.walkPptrs
 /*
  * Units. Later versions removed the legacy unit prefabs, but UnitVisual takes as the unit's model
  * whichever Animator under Visual is active (GetComponentInChildren skips inactive objects). So
- * the 1.16.2 rig is copied in beside the new one under Visual/Model and the new rig is switched
- * off. Only engine components are copied (GameObject, Transform, SpriteRenderer, SortingGroup,
- * Animator): the legacy scripts no longer exist in the game, so what they did is redone with what
- * the game has:
- *  - animations: a controller with the 1.16.2 states that the game's own parameters drive (see
- *    LegacyAnimator.kt), playing each unit's 1.16.2 clips
- *  - aiming: the game's angler turns the node the 1.16.2 angler turned. The angler adds its turn
- *    to the node's current rotation, which no clip resets on the legacy rig, so a looping one-key
- *    clip holds the node at rest before the angler runs each frame
- *  - training sweat: the game's sweat particles move to where the 1.16.2 head carried them
- *  - Wolfie's other form, where 1.16.2 swapped the head sprite: a copy of the rig with the other
- *    head becomes the game's alternate model
- * Units added after the redesign have no old design and keep their own.
+ * the 1.16.2 rig is copied whole beside the new one under Visual/Model, with the jump rope it
+ * trains with, and the new rig is switched off. The copy keeps the rig's Animator with its 1.16.2
+ * controller and clips, and the 1.16.2 scripts the game still has: the angler that aims the gun,
+ * the arm IK, the jump rope and Wolfie's sprite swapper. The two scripts that drove them,
+ * LegacyUnitVisual and UnitAnimationManager, are gone; the code patch (src/native/oldskins) does
+ * their part for units with a UnitAngler, which only these copies have.
+ *
+ * The game's own parts stay: the gun parent, exposure points and flamethrower (where shots, hits
+ * and flames come from), the hit and death effects, and the training sweat, which moves to where
+ * the 1.16.2 head carried it. Units added after the redesign have no old design and keep their own.
  */
 
-private val KEEP = setOf("Transform", "SpriteRenderer", "SortingGroup", "Animator")
+// Engine components copied with the rig.
+private val KEEP = setOf("Transform", "SpriteRenderer", "SortingGroup", "Animator", "LineRenderer")
+
+/** The 1.16.2 scripts copied with the rig. The code patch looks them up by name. */
+val LEGACY_SCRIPTS = listOf("UnitAngler", "UnitArmIK", "LineRendererJumpRopeAnimator", "LegacySpriteSwapper")
+
+// The parameters of the 1.16.2 controllers that the code patch sets.
+private val PARAMETERS = listOf("StateIndex", "ChangeState", "OnSelect", "Shoot")
+
+// The jump rope, beside the rig in the 1.16.2 prefab.
+private const val ROPE = "Training_JumpingRope"
 
 // UnitData icons to point at the legacy art. 1.16.2 keeps the legacy icons in these fields.
 private val ICON_FIELDS = listOf("_unitIcon", "_questIcon", "_wholeBodyWhiteOutline")
-
-// The node the 1.16.2 angler turned. No 1.16.2 clip keys it.
-private const val AIM_NODE = "UpperPart-DontAnimate"
-
-private val CURVE_LISTS = listOf(
-    "m_RotationCurves", "m_CompressedRotationCurves", "m_EulerCurves", "m_PositionCurves",
-    "m_ScaleCurves", "m_FloatCurves", "m_PPtrCurves",
-)
 
 private class Collected(val transforms: List<Key>, val gameObjects: List<Key>, val components: List<Pair<Key, String>>) {
     /** One new id per object; a Transform is listed both as a transform and as a component. */
     fun keys(): Set<Key> = LinkedHashSet(transforms + gameObjects + components.map { it.first })
 }
 
-/** Transforms under [root] with their GameObjects and kept components, leaving out switched-off branches. */
-private fun collect(src: Side, root: Key): Collected {
-    val transforms = src.subtree(root)
-    val gameObjects = ArrayList<Key>()
+/**
+ * The transforms under [roots], switched off or not, except the branches in [skip]; their
+ * GameObjects; and the components copied with them, by class or script name.
+ */
+private fun collect(src: Side, roots: List<Key>, skip: Set<Key>): Collected {
+    val transforms = ArrayList<Key>()
+    fun walk(t: Key) {
+        if (t in skip || t !in src.tf) return
+        transforms += t
+        src.children(t).forEach(::walk)
+    }
+    roots.forEach(::walk)
+    val gameObjects = transforms.map(src::gameObjectOf)
     val components = ArrayList<Pair<Key, String>>()
-    for (t in transforms) {
-        val g = src.gameObjectOf(t)
-        gameObjects += g
-        for ((c, type) in src.comps(g)) if (type in KEEP) components += c to type
+    for (g in gameObjects) {
+        for ((c, type) in src.comps(g)) {
+            val kind = if (type == "MonoBehaviour") src.mono[c] else type
+            if (kind != null && (kind in KEEP || kind in LEGACY_SCRIPTS)) components += c to kind
+        }
     }
     return Collected(transforms, gameObjects, components)
 }
@@ -70,27 +81,20 @@ private fun local(holder: Key, p: Any?): Key? {
     return if ((m["m_FileID"] as? Number)?.toInt() == 0 && m.pathId != 0L) Key(holder.file, m.pathId) else null
 }
 
+private fun ptrOf(p: Any?): Ptr? = (p as? Map<*, *>)?.let { Ptr((it["m_FileID"] as Number).toInt(), (it["m_PathID"] as Number).toLong()) }
+
 private class UnitRigCopier(
     private val src: Side,
     private val dst: Side,
     private val unitSpec: List<Field>,
     private val unitVisualSpec: List<Field>,
+    private val scriptSpecs: Map<String, List<Field>>,
+    targetScripts: Map<Long, String>,
 ) : Inserter(dst) {
-    private val base = dst.obj.entries.firstOrNull { (_, o) ->
-        o.classId == ANIMATOR_CONTROLLER && runCatching { o.read()["m_Name"] }.getOrNull() == "NewUnitAnimator__Base"
-    }?.key ?: error("NewUnitAnimator__Base not found in the target")
-
-    // Units, their controllers and everything added here live in one file.
-    private val sf = base.file
+    // Units and everything added for them live in one file.
+    private val sf = dst.byCard.values.map { it.key.file }.distinct().single()
     private var lastId = sf.objects.keys.max()
     private fun alloc() = ++lastId
-
-    private val overrideTemplate = dst.obj.values.first { it.file == sf && it.classId == ANIMATOR_OVERRIDE_CONTROLLER }.read()
-    private val animationTemplate = dst.obj.values.first { it.file == sf && it.classId == ANIMATION }.read()
-
-    // The game's Animation components play legacy clips; one of them shapes the rest clip.
-    private val clipTemplate = dst.obj.getValue(Key(sf, animationTemplate.map("m_Animation").pathId)).read()
-        .also { check(it["m_Legacy"] == true) { "${it["m_Name"]} is not a legacy clip" } }
 
     private val targetMaterials = LinkedHashMap<String, Long>().apply {
         for (o in sf.objects.values) {
@@ -104,10 +108,30 @@ private class UnitRigCopier(
     }
     private val legacyMaterialNames = HashMap<Key, String?>()
 
+    // Legacy material names by the shader they use, to find that shader in the target.
+    private val legacyShaderUsers by lazy {
+        HashMap<Pair<SerializedFile, Ptr>, MutableList<String>>().apply {
+            for ((k, o) in src.obj) {
+                if (o.classId != MATERIAL) continue
+                val tree = runCatching { o.read() }.getOrNull() ?: continue
+                val shader = ptrOf(tree["m_Shader"]) ?: continue
+                getOrPut(k.file to shader) { ArrayList() } += tree["m_Name"].toString()
+            }
+        }
+    }
+
+    // The game's scripts the copies run: their MonoScripts, in the file the units' scripts are in.
+    private val scriptIds = LEGACY_SCRIPTS.associateWith { cls ->
+        targetScripts.filterValues { it == cls }.keys.singleOrNull() ?: error("The game has no single $cls script")
+    }
+    private val scriptFile = sf.objects.values.first { Key(sf, it.pathId).let { k -> dst.mono[k] == "UnitVisual" } }
+        .let { mbHeader(it.rawData()).script.fileId }
+    private val scriptTypes = HashMap<String, Int>()
+
     // Assets shared between units are copied once.
     private val copied = HashMap<Key, Long>()
-    private val bridges = HashMap<Key, Bridge>()
-    private val restClips = HashMap<List<Float>, Long>()
+    var copiedMaterials = 0
+        private set
 
     // read() returns the loaded data, so changes to one object are made on one tree.
     private val edited = HashMap<UnityObject, MutableMap<String, Any?>>()
@@ -150,126 +174,133 @@ private class UnitRigCopier(
         alloc().also { insert(sf, it, "AnimationClip", tree) }
     }
 
-    /** The target material named like the legacy one, else the game's sprite material. */
+    /** The shader a legacy material in [file] uses through [shader], as the target refers to it. */
+    private fun targetShader(file: SerializedFile, shader: Ptr): PPtrMap? {
+        val material = legacyShaderUsers[file to shader]?.firstNotNullOfOrNull(targetMaterials::get) ?: return null
+        @Suppress("UNCHECKED_CAST")
+        return deepCopy(sf.objects.getValue(material).read()["m_Shader"]) as PPtrMap
+    }
+
+    /** A copy of the legacy material [k] with its textures, if the target has its shader. */
+    private fun copyMaterial(k: Key): Long? {
+        copied[k]?.let { return it }
+        val tree = src.obj.getValue(k).read()
+        val shader = ptrOf(tree["m_Shader"])?.let { targetShader(k.file, it) } ?: return null
+        walkPptrs(tree, ::clearPptr)
+        tree["m_Shader"] = shader
+        // Texture slots are pairs, which walkPptrs leaves alone.
+        for (slot in tree.map("m_SavedProperties").list("m_TexEnvs")) {
+            @Suppress("UNCHECKED_CAST")
+            val env = (slot as Pair<*, *>).second as MutableMap<String, Any?>
+            val texture = local(k, env["m_Texture"])?.takeIf { src.obj[it]?.classId == TEXTURE_2D }
+            env["m_Texture"] = pptr(0, texture?.let(::copyTexture) ?: 0L)
+        }
+        copiedMaterials++
+        return alloc().also {
+            copied[k] = it
+            insert(sf, it, "Material", tree)
+        }
+    }
+
+    /** The target material named like the legacy one, else a copy of it, else the game's sprite material. */
     private fun material(holder: Key, p: Any?): PPtrMap {
-        val ref = (p as? Map<*, *>)?.let { Ptr((it["m_FileID"] as Number).toInt(), (it["m_PathID"] as Number).toLong()) }
-        val name = src.resolve(holder.file, ref)?.let { k ->
-            legacyMaterialNames.getOrPut(k) { runCatching { src.obj[k]?.read()?.get("m_Name")?.toString() }.getOrNull() }
+        val k = src.resolve(holder.file, ptrOf(p)) ?: return pptr(0, defaultMaterial)
+        val name = legacyMaterialNames.getOrPut(k) { runCatching { src.obj[k]?.read()?.get("m_Name")?.toString() }.getOrNull() }
+        return pptr(0, name?.let(targetMaterials::get) ?: copyMaterial(k) ?: defaultMaterial)
+    }
+
+    /** Points the PPtrs in [tree], held by [holder], at copies of the clips and controllers they name. */
+    private fun copyAnimationRefs(holder: Key, tree: MutableMap<String, Any?>) = walkPptrs(tree) { p ->
+        val target = local(holder, p)
+        val classId = target?.let { src.obj[it]?.classId }
+        clearPptr(p)
+        when (classId) {
+            ANIMATION_CLIP -> p["m_PathID"] = copyClip(target!!)
+            ANIMATOR_CONTROLLER -> p["m_PathID"] = copyController(target!!)
         }
-        return pptr(0, name?.let(targetMaterials::get) ?: defaultMaterial)
     }
 
-    private class Bridge(val id: Long, val clips: Map<Key, Long>)
-
-    /** The controller built from the 1.16.2 controller [legacy], with that controller's clips. */
-    private fun bridge(legacy: Key): Bridge = bridges.getOrPut(legacy) {
-        val states = legacyStates(src, legacy)
-        val missing = LEGACY_STATES.filter { it !in states }
-        require(missing.isEmpty()) { "${src.obj.getValue(legacy).read()["m_Name"]} has no state named $missing" }
-        val clips = LEGACY_STATES.map { states.getValue(it).clip }.distinct().associateWith(::copyClip)
-        val tree = legacyUnitAnimator(dst.obj.getValue(base).read(), states, clips::getValue)
-        Bridge(alloc().also { insert(sf, it, "AnimatorController", tree) }, clips)
+    /** A copy of the 1.16.2 controller [k], with its clips. */
+    private fun copyController(k: Key): Long = copied.getOrPut(k) {
+        val tree = src.obj.getValue(k).read()
+        val parameters = tree.map("m_Controller").map("m_Values").map("data").list("m_ValueArray")
+            .map { ((it as Map<*, *>)["m_ID"] as Number).toLong() }.toSet()
+        for (name in PARAMETERS) require(stringToHash(name) in parameters) { "${tree["m_Name"]} has no $name parameter" }
+        require(tree.list("m_StateMachineBehaviours").isEmpty()) { "${tree["m_Name"]} has state machine behaviours" }
+        copyAnimationRefs(k, tree)
+        alloc().also { insert(sf, it, "AnimatorController", tree) }
     }
 
-    /** What a copied Animator plays: the shared controller, through the unit's own 1.16.2 clips. */
-    private fun controllerFor(cardId: String, animator: Key): Long? {
-        val legacy = local(animator, src.obj.getValue(animator).read()["m_Controller"]) ?: return null
-        val o = src.obj[legacy] ?: return null
-        if (o.classId == ANIMATOR_CONTROLLER) return bridge(legacy).id
-        if (o.classId != ANIMATOR_OVERRIDE_CONTROLLER) return null
-        val tree = o.read()
-        val bridge = bridge(local(legacy, tree["m_Controller"]) ?: return null)
-        val clips = ArrayList<Any?>()
-        for (pair in tree.list("m_Clips")) {
-            @Suppress("UNCHECKED_CAST")
-            pair as Map<String, Any?>
-            val original = local(legacy, pair["m_OriginalClip"])?.let(bridge.clips::get) ?: continue
-            val override = local(legacy, pair["m_OverrideClip"]) ?: continue
-            clips += linkedMapOf<String, Any?>("m_OriginalClip" to pptr(0, original), "m_OverrideClip" to pptr(0, copyClip(override)))
-        }
-        if (clips.isEmpty()) return bridge.id
-        val out = deepCopy(overrideTemplate)
-        out["m_Name"] = "${cardId}_Legacy"
-        out["m_Controller"] = pptr(0, bridge.id)
-        out["m_Clips"] = clips
-        return alloc().also { insert(sf, it, "AnimatorOverrideController", out) }
-    }
-
-    /** A looping legacy clip that holds its own object at [rotation]. */
-    private fun restClip(rotation: Map<String, Any?>): Long {
-        val q = listOf("x", "y", "z", "w").map { (rotation[it] as Number).toFloat() }
-        return restClips.getOrPut(q) {
-            fun quat(x: Float, y: Float, z: Float, w: Float) = linkedMapOf<String, Any?>("x" to x, "y" to y, "z" to z, "w" to w)
-            fun key(time: Float) = linkedMapOf<String, Any?>(
-                "time" to time, "value" to quat(q[0], q[1], q[2], q[3]),
-                "inSlope" to quat(0f, 0f, 0f, 0f), "outSlope" to quat(0f, 0f, 0f, 0f), "weightedMode" to 0,
-                "inWeight" to quat(1 / 3f, 1 / 3f, 1 / 3f, 1 / 3f), "outWeight" to quat(1 / 3f, 1 / 3f, 1 / 3f, 1 / 3f),
-            )
-            @Suppress("UNCHECKED_CAST")
-            val clip = deepCopy(clipTemplate) as MutableMap<String, Any?>
-            clip["m_Name"] = "LegacyAimRest"
-            clip["m_Compressed"] = false
-            for (f in CURVE_LISTS) clip[f] = ArrayList<Any?>()
-            clip["m_RotationCurves"] = arrayListOf<Any?>(
-                linkedMapOf(
-                    "curve" to linkedMapOf("m_Curve" to arrayListOf<Any?>(key(0f), key(1f)), "m_PreInfinity" to 2, "m_PostInfinity" to 2, "m_RotationOrder" to 4),
-                    "path" to "",
-                ),
-            )
-            clip["m_WrapMode"] = 2 // loop
-            clip["m_Events"] = ArrayList<Any?>()
-            clip.map("m_ClipBindingConstant").let {
-                it["genericBindings"] = ArrayList<Any?>()
-                it["pptrCurveMapping"] = ArrayList<Any?>()
+    /** A copy of what the 1.16.2 Animator [animator] plays: its controller, or its override controller. */
+    private fun controllerFor(animator: Key): Long? {
+        val k = local(animator, src.obj.getValue(animator).read()["m_Controller"]) ?: return null
+        return when (src.obj[k]?.classId) {
+            ANIMATOR_CONTROLLER -> copyController(k)
+            ANIMATOR_OVERRIDE_CONTROLLER -> copied.getOrPut(k) {
+                val tree = src.obj.getValue(k).read()
+                copyAnimationRefs(k, tree)
+                alloc().also { insert(sf, it, "AnimatorOverrideController", tree) }
             }
-            alloc().also { insert(sf, it, "AnimationClip", clip) }
+            else -> null
         }
+    }
+
+    /** The type of the copies of [cls], with the layout hashes the 1.16.2 file gives [legacy]. */
+    private fun scriptType(cls: String, legacy: UnityObject): Int = scriptTypes.getOrPut(cls) {
+        val type = legacy.file.types[legacy.typeId]
+        sf.scriptType(scriptFile, scriptIds.getValue(cls), type.scriptId!!, type.oldTypeHash)
     }
 
     /**
-     * Inserts a copy of [c] under [ids]. The copy of [root] hangs under [father], switched on or
-     * off by [active]. [aim] gets the rest clip, [extraChildren] are hung under copied transforms,
-     * and [sprites] replace the sprites of copied renderers.
+     * Inserts a copy of the 1.16.2 script [k], of class [cls], running the game's own [cls]. The
+     * game's class must read the 1.16.2 data as it is; its references go to the copies in [ids].
      */
-    private fun emit(
-        c: Collected, root: Key, ids: Map<Key, Long>, father: Long, active: Boolean, controller: Long?,
-        aim: Key?, extraChildren: Map<Key, List<Long>>, sprites: Map<Key, Key>,
-    ) {
-        fun fix(tree: MutableMap<String, Any?>) = walkPptrs(tree) { p ->
-            val k = local(root, p)
+    private fun copyScript(k: Key, cls: String, ids: Map<Key, Long>) {
+        val legacy = src.obj.getValue(k)
+        val raw = legacy.rawData()
+        val record = mbParse(raw, scriptSpecs.getValue(cls))
+        check(record.end == raw.size) { "The game's $cls reads ${record.end} of the ${raw.size} bytes of a 1.16.2 $cls" }
+        raw.putPtr(0, 0, ids.getValue(Key(k.file, mbHeader(raw).gameObject.pathId)))
+        raw.putPtr(16, scriptFile, scriptIds.getValue(cls))
+        for (at in record.ptrAt) {
+            val p = MbReader(raw, at).ptr()
+            val target = Key(k.file, p.pathId)
+            val id = when {
+                p.pathId == 0L -> 0L
+                p.fileId != 0 -> error("A 1.16.2 $cls refers to another file")
+                target in ids -> ids.getValue(target)
+                src.obj[target]?.classId == SPRITE -> copySprite(target)
+                else -> error("A 1.16.2 $cls refers to ${src.obj[target]?.typeName} ${p.pathId}, which is not copied")
+            }
+            raw.putPtr(at, 0, id)
+        }
+        insertRaw(sf, ids.getValue(k), scriptType(cls, legacy), raw)
+    }
+
+    /**
+     * Inserts the copies of [c] under [ids]. [roots] hang under [father], [extraChildren] under
+     * copied transforms; Animators play [controller].
+     */
+    private fun emit(c: Collected, ids: Map<Key, Long>, roots: List<Key>, father: Long, controller: Long?, extraChildren: Map<Key, List<Long>>) {
+        fun fix(holder: Key, tree: MutableMap<String, Any?>) = walkPptrs(tree) { p ->
+            val k = local(holder, p)
             p["m_FileID"] = 0
             p["m_PathID"] = k?.let(ids::get) ?: 0L // not copied: cleared
         }
 
-        val extraComponents = HashMap<Key, Long>()
-        if (aim != null) {
-            val go = src.gameObjectOf(aim)
-            val clip = restClip(src.tf.getValue(aim).map("m_LocalRotation"))
-            val tree = deepCopy(animationTemplate)
-            tree["m_GameObject"] = pptr(0, ids.getValue(go))
-            tree["m_Enabled"] = 1
-            tree["m_Animation"] = pptr(0, clip)
-            tree["m_Animations"] = arrayListOf<Any?>(pptr(0, clip))
-            tree["m_WrapMode"] = 0 // the clip's own
-            tree["m_PlayAutomatically"] = true
-            tree["m_AnimatePhysics"] = false
-            tree["m_CullingType"] = 0 // always animate
-            val id = alloc()
-            insert(sf, id, "Animation", tree)
-            extraComponents[go] = id
-        }
-
         for ((k, type) in c.components) {
             if (type == "Transform") continue
+            if (type in LEGACY_SCRIPTS) {
+                copyScript(k, type, ids)
+                continue
+            }
             val tree = src.obj.getValue(k).read()
-            val sprite = sprites[k] ?: local(k, tree["m_Sprite"])
-            val materials = tree.list("m_Materials").map { material(k, it) }
-            fix(tree)
+            val sprite = local(k, tree["m_Sprite"])
+            val materials = tree["m_Materials"]?.let { tree.list("m_Materials").map { m -> material(k, m) } }
+            fix(k, tree)
+            if (materials != null) tree["m_Materials"] = materials.toMutableList()
             when (type) {
-                "SpriteRenderer" -> {
-                    tree["m_Materials"] = materials.toMutableList()
-                    tree["m_Sprite"] = pptr(0, sprite?.let(::copySprite) ?: 0L)
-                }
+                "SpriteRenderer" -> tree["m_Sprite"] = pptr(0, sprite?.let(::copySprite) ?: 0L)
                 "Animator" -> {
                     tree["m_Avatar"] = pptr(0, 0L)
                     tree["m_Controller"] = pptr(0, controller ?: 0L)
@@ -278,37 +309,28 @@ private class UnitRigCopier(
             insert(sf, ids.getValue(k), type, tree)
         }
 
-        val rootObject = src.gameObjectOf(root)
         for (k in c.gameObjects) {
             val tree = src.obj.getValue(k).read()
-            tree["m_Component"] = tree.list("m_Component").filterTo(ArrayList()) { local(root, (it as Map<*, *>)["component"]) in ids }
-            fix(tree)
-            extraComponents[k]?.let { tree.list("m_Component") += linkedMapOf<String, Any?>("component" to pptr(0, it)) }
-            tree["m_IsActive"] = k != rootObject || active
+            tree["m_Component"] = tree.list("m_Component").filterTo(ArrayList()) { local(k, (it as Map<*, *>)["component"]) in ids }
+            fix(k, tree)
             insert(sf, ids.getValue(k), "GameObject", tree)
         }
 
         for (k in c.transforms) {
             val tree = src.obj.getValue(k).read()
-            tree["m_Children"] = tree.list("m_Children").filterTo(ArrayList()) { local(root, it) in ids }
-            fix(tree)
+            tree["m_Children"] = tree.list("m_Children").filterTo(ArrayList()) { local(k, it) in ids }
+            fix(k, tree)
             for (id in extraChildren[k].orEmpty()) tree.list("m_Children") += pptr(0, id)
-            // The legacy root keeps its own transform: both versions scale the prefab root alike and
+            // The copies keep their own transforms: both versions scale the prefab root alike and
             // Visual/Model are identity, so the rig lands where it was in 1.16.2.
-            if (k == root) tree["m_Father"] = pptr(0, father)
+            if (k in roots) tree["m_Father"] = pptr(0, father)
             insert(sf, ids.getValue(k), "Transform", tree)
         }
     }
 
-    /** The names from [ancestor] down to [node], as Transform.Find takes them. */
-    private fun pathFrom(ancestor: Key, node: Key): String? {
-        val names = ArrayList<String>()
-        var cur = node
-        while (cur != ancestor) {
-            names += src.name(src.gameObjectOf(cur))
-            cur = Key(cur.file, src.tf[cur]?.map("m_Father")?.pathId?.takeIf { it != 0L } ?: return null)
-        }
-        return names.reversed().joinToString("/")
+    /** The node at [path] under [from], as Transform.Find finds it. */
+    private fun find(from: Key, path: String): Key? = path.split('/').fold(from as Key?) { node, name ->
+        node?.let { n -> src.children(n).firstOrNull { it in src.tf && src.name(src.gameObjectOf(it)) == name } }
     }
 
     fun copyUnit(cardId: String): String {
@@ -320,6 +342,8 @@ private class UnitRigCopier(
         val legacyIcon = su.ptr("_unitIcon")?.pathId ?: 0L
         if (legacyIcon == 0L || legacyIcon == su.ptr("_newUnitIcon")?.pathId) return fmt("%-13s skipped: no old design", cardId)
         val root = src.legacyVisualRoot(src.unitPrefabKey(su)) ?: return fmt("%-13s skipped: no LegacyUnitVisual node", cardId)
+        val rope = src.children(Key(root.file, src.tf.getValue(root).map("m_Father").pathId))
+            .firstOrNull { it in src.tf && src.name(src.gameObjectOf(it)) == ROPE }
 
         // The rig goes under <prefab>/Visual/Model.
         val prefab = dst.unitPrefabKey(du)
@@ -343,40 +367,9 @@ private class UnitRigCopier(
             ?: return fmt("%-13s skipped: no UnitVisual", cardId)
         val uv = mbParse(dst.obj.getValue(unitVisual).currentData(), unitVisualSpec)
 
-        val c = collect(src, root)
-        val animator = c.components.firstOrNull { it.second == "Animator" }?.first
-            ?: return fmt("%-13s skipped: the 1.16.2 rig has no Animator", cardId)
-        val animatorNode = c.transforms.first { t -> src.comps(src.gameObjectOf(t)).any { it.first == animator } }
-        val ids = LinkedHashMap<Key, Long>().apply { for (k in c.keys()) put(k, alloc()) }
-        val extraChildren = HashMap<Key, MutableList<Long>>()
-
-        // UnitVisual finds the pivot under the Animator's object.
-        val aim = c.transforms.firstOrNull { src.name(src.gameObjectOf(it)) == AIM_NODE && pathFrom(animatorNode, it) != null }
-        val aimPath = aim?.let { pathFrom(animatorNode, it) }
-
-        // Wolfie's other form. The game swaps whole models, so the alternate is a second copy of the
-        // Animator's object with the 1.16.2 alternate sprites, next to the first and switched off.
-        val alternates = (uv["_alternateModels"] as? List<*>)?.size ?: 0
-        val swaps = HashMap<Key, Key>()
-        if (alternates > 0) {
-            for (g in c.gameObjects) {
-                val comps = src.comps(g)
-                val renderer = comps.firstOrNull { it.second == "SpriteRenderer" }?.first ?: continue
-                for ((k, type) in comps) {
-                    if (type != "MonoBehaviour" || src.mono[k] != "LegacySpriteSwapper") continue
-                    val sprite = mbParse(src.obj.getValue(k).currentData(), LegacySpecs.spriteSwapper).ptr("_alternateSprite")
-                    if (sprite != null && sprite.fileId == 0 && sprite.pathId != 0L) swaps[renderer] = Key(k.file, sprite.pathId)
-                }
-            }
-        }
-        val alt = if (swaps.isEmpty()) null else collect(src, animatorNode)
-        val altIds = LinkedHashMap<Key, Long>().apply { alt?.keys()?.forEach { put(it, alloc()) } }
-        val animatorFather = Key(animatorNode.file, src.tf.getValue(animatorNode).map("m_Father").pathId)
-        if (alt != null && animatorNode != root) extraChildren.getOrPut(animatorFather) { ArrayList() } += altIds.getValue(animatorNode)
-
-        // Training sweat: the game's particles, under the 1.16.2 head where that carried them.
-        var sweat = 0
+        // Training sweat: the game's particles take the place of the 1.16.2 ones.
         val legacyNodes = src.subtree(root, skipInactive = false)
+        val sweat = ArrayList<Triple<Key, Key, Key>>() // the game's particle system, its node, the 1.16.2 node
         for (p in uv["_sweatEffects"] as? List<*> ?: emptyList<Any?>()) {
             val ptr = p as? Ptr ?: continue
             if (ptr.fileId != 0 || ptr.pathId == 0L) continue
@@ -384,6 +377,22 @@ private class UnitRigCopier(
             val psObject = Key(ps.file, dst.obj.getValue(ps).read().map("m_GameObject").pathId)
             val psNode = dst.go2tf[psObject] ?: continue
             val legacyNode = legacyNodes.firstOrNull { src.name(src.gameObjectOf(it)) == dst.name(psObject) } ?: continue
+            sweat += Triple(ps, psNode, legacyNode)
+        }
+
+        val c = collect(src, listOfNotNull(root, rope), sweat.mapTo(HashSet()) { it.third })
+        val animator = c.components.firstOrNull { it.second == "Animator" }?.first
+            ?: return fmt("%-13s skipped: the 1.16.2 rig has no Animator", cardId)
+        val animatorNode = c.transforms.first { t -> src.comps(src.gameObjectOf(t)).any { it.first == animator } }
+        // The game's own angler turns the node at _pivotPath under the model, if there is one. Under
+        // the 1.16.2 rig there must be none, or it would turn a node the 1.16.2 angler turns too.
+        val pivotPath = uv["_pivotPath"].toString()
+        check(pivotPath.isNotEmpty() && find(animatorNode, pivotPath) == null) { "$cardId: _pivotPath '$pivotPath' is a node of the 1.16.2 rig" }
+        val ids = LinkedHashMap<Key, Long>().apply { for (k in c.keys()) put(k, alloc()) }
+
+        // The sweat goes under the 1.16.2 head, where the 1.16.2 sweat was.
+        val extraChildren = HashMap<Key, MutableList<Long>>()
+        for ((ps, psNode, legacyNode) in sweat) {
             val legacyTree = src.tf.getValue(legacyNode)
             val head = Key(legacyNode.file, legacyTree.map("m_Father").pathId)
             val headId = ids[head] ?: continue
@@ -407,34 +416,19 @@ private class UnitRigCopier(
                     runCatching { target.save(tree) }
                 }
             }
-            sweat++
         }
 
-        val controller = controllerFor(cardId, animator)
-        emit(c, root, ids, model.pathId, active = true, controller, aim, extraChildren, emptyMap())
-        if (alt != null) {
-            val father = if (animatorNode == root) model.pathId else ids.getValue(animatorFather)
-            emit(alt, animatorNode, altIds, father, active = false, controller, aim, emptyMap(), swaps)
-        }
+        val controller = controllerFor(animator)
+        val copiedRoots = listOfNotNull(root, rope)
+        emit(c, ids, copiedRoots, model.pathId, controller, extraChildren)
 
-        // Hang the legacy rig under Model and switch the new rig off.
-        edit(dst.obj.getValue(model)) { t ->
-            t.list("m_Children") += pptr(0, ids.getValue(root))
-            if (alt != null && animatorNode == root) t.list("m_Children") += pptr(0, altIds.getValue(animatorNode))
-        }
+        // Hang the copies under Model and switch the new rig off.
+        edit(dst.obj.getValue(model)) { t -> for (r in copiedRoots) t.list("m_Children") += pptr(0, ids.getValue(r)) }
         for (rig in rigs) edit(dst.obj.getValue(dst.gameObjectOf(rig))) { it["m_IsActive"] = false }
 
         // UnitVisual flips the model when _mirrorDirection is set: the new art faces left and is
         // flipped, the legacy art already faces right.
         patchMono(dst, unitVisual, unitVisualSpec, "_mirrorDirection") { raw, at -> raw[at] = 0 }
-        // The game's angler turns the 1.16.2 aim node with its own settings, which turn the legacy
-        // art the way the 1.16.2 angler did.
-        if (aimPath != null) spliceMono(dst, unitVisual, unitVisualSpec, "_pivotPath", monoString(aimPath))
-        // 1.16.2 changed nothing for alternate forms it had no sprite for.
-        if (alternates > 0) {
-            val altObject = alt?.let { altIds.getValue(src.gameObjectOf(animatorNode)) }
-            spliceMono(dst, unitVisual, unitVisualSpec, "_alternateModels", monoPtrArray(altObject?.let { a -> List(alternates) { a } } ?: emptyList()))
-        }
 
         check(du.key.file == sf) { "$cardId: UnitData and prefab are in different files" }
         var iconCount = 0
@@ -447,18 +441,22 @@ private class UnitRigCopier(
         }
 
         return fmt(
-            "%-13s %-22s -> %-18s +%d obj  %d icons  aim=%s  sweat=%d  alt=%s  controller=%s",
-            cardId, src.name(src.unitPrefabKey(su)), dst.name(prefab), ids.size + altIds.size, iconCount,
-            aimPath ?: "NONE", sweat, if (alternates == 0) "-" else if (alt != null) "${swaps.size} sprite" else "cleared",
+            "%-13s %-22s -> %-18s +%d obj  %d icons  sweat=%d  scripts=%s  rope=%s  controller=%s",
+            cardId, src.name(src.unitPrefabKey(su)), dst.name(prefab), ids.size, iconCount, sweat.size,
+            LEGACY_SCRIPTS.joinToString("/") { s -> c.components.count { it.second == s }.toString() },
+            if (rope == null) "NONE" else "yes",
             if (controller == null) "NONE" else src.obj[local(animator, src.obj.getValue(animator).read()["m_Controller"])!!]!!.typeName,
         )
     }
 }
 
-/** Gives every unit both versions have its 1.16.2 rig, animations and card art. */
-fun portUnitRigs(src: Side, dst: Side, unitSpec: List<Field>, unitVisualSpec: List<Field>) {
+/** Gives every unit both versions have its 1.16.2 rig, scripts, animations and card art. */
+fun portUnitRigs(
+    src: Side, dst: Side, unitSpec: List<Field>, unitVisualSpec: List<Field>,
+    scriptSpecs: Map<String, List<Field>>, targetScripts: Map<Long, String>,
+) {
     val cards = src.byCard.keys.intersect(dst.byCard.keys).sorted()
-    val copier = UnitRigCopier(src, dst, unitSpec, unitVisualSpec)
+    val copier = UnitRigCopier(src, dst, unitSpec, unitVisualSpec, scriptSpecs, targetScripts)
     for (card in cards) println(copier.copyUnit(card))
-    println(fmt("inserted %d objects, %.1f MB of inlined texture data", copier.added, copier.textureBytes / 1e6))
+    println(fmt("inserted %d objects, %d materials, %.1f MB of inlined texture data", copier.added, copier.copiedMaterials, copier.textureBytes / 1e6))
 }

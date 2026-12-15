@@ -19,6 +19,8 @@ import java.io.File
 private val PRIMITIVE_KINDS = mapOf(
     "string" to "str", "int" to "int", "uint" to "uint", "float" to "float",
     "bool" to "bool", "Vector2" to "vec2", "UnityEngine.Vector2" to "vec2",
+    "Vector3" to "vec3", "UnityEngine.Vector3" to "vec3",
+    "AnimationCurve" to "curve", "UnityEngine.AnimationCurve" to "curve",
     // A struct over one private int; Unity writes it as that int.
     "LayerMask" to "int",
     // The anti-cheat Obscured* types store their state in these.
