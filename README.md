@@ -44,8 +44,12 @@ java -jar morphe-desktop-*-all.jar patch -p patches-*.mpp -e "Old character desi
 - Google sign-in features may not work in a re-signed app.
 - Morphe Manager shows the option that takes the 1.16.2 file only in Expert mode. In Simple mode the patch
   stops with a message saying so.
-- The old designs do not turn their upper body to aim, and the selection outline follows the new
-  silhouette.
+- The old designs play their 1.16.2 animations (idle, weapon raise, firing, cheering, training) and turn their
+  upper body to aim. As in 1.16.2, they have no selection outline.
+- Some 1.16.2 effects came from scripts the current game no longer has, so they are missing: the jump-rope
+  prop, the in-air pose, arm IK, the aim's recoil kick and angle limits, and the 1.16.2 death effects. The MVP
+  cheer plays a normal cheer, and abilities play no animation.
+- Units added after the redesign have no old design and keep their current one.
 - Each game version needs its own delta. Other versions are refused until one is added.
 - If Morphe Desktop fails to sign with `JCE cannot authenticate the provider BC`, run it with an OpenJDK build
   (such as Temurin) instead of Oracle Java.

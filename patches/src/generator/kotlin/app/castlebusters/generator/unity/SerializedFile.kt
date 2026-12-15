@@ -210,12 +210,15 @@ class SerializedFile(val name: String, private val bytes: ByteArray, private val
 
 const val GAME_OBJECT = 1
 const val TRANSFORM = 4
+const val MATERIAL = 21
 const val TEXTURE_2D = 28
 const val ANIMATION_CLIP = 74
 const val ANIMATOR_CONTROLLER = 91
 const val ANIMATOR = 95
+const val ANIMATION = 111
 const val MONO_BEHAVIOUR = 114
 const val MONO_SCRIPT = 115
+const val PARTICLE_SYSTEM = 198
 const val SORTING_GROUP = 210
 const val SPRITE_RENDERER = 212
 const val SPRITE = 213
@@ -224,12 +227,15 @@ const val ANIMATOR_OVERRIDE_CONTROLLER = 221
 private val CLASS_NAMES = mapOf(
     GAME_OBJECT to "GameObject",
     TRANSFORM to "Transform",
+    MATERIAL to "Material",
     TEXTURE_2D to "Texture2D",
     ANIMATION_CLIP to "AnimationClip",
     ANIMATOR_CONTROLLER to "AnimatorController",
     ANIMATOR to "Animator",
+    ANIMATION to "Animation",
     MONO_BEHAVIOUR to "MonoBehaviour",
     MONO_SCRIPT to "MonoScript",
+    PARTICLE_SYSTEM to "ParticleSystem",
     SORTING_GROUP to "SortingGroup",
     SPRITE_RENDERER to "SpriteRenderer",
     SPRITE to "Sprite",

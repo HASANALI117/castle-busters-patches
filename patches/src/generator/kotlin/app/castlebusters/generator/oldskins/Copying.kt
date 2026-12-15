@@ -14,16 +14,24 @@ import java.util.Locale
 
 internal fun fmt(pattern: String, vararg args: Any?): String = String.format(Locale.ROOT, pattern, *args)
 
-/** Adds objects to the target datapack, each typed like the first object of its class there. */
+/**
+ * Adds objects to the target datapack, each typed like the first object of its class in the same
+ * file, or else in the datapack.
+ */
 open class Inserter(dst: Side) {
-    private val templates = HashMap<String, UnityObject>().apply { for (o in dst.bundle.objects) putIfAbsent(o.typeName, o) }
+    private val templates = HashMap<Any, UnityObject>().apply {
+        for (o in dst.bundle.objects) {
+            putIfAbsent(o.file to o.typeName, o)
+            putIfAbsent(o.typeName, o)
+        }
+    }
     var added = 0
         private set
     var textureBytes = 0L
         private set
 
     fun insert(sf: SerializedFile, pathId: Long, typeName: String, tree: Map<String, Any?>) {
-        sf.add(pathId, templates.getValue(typeName), tree)
+        sf.add(pathId, templates[sf to typeName] ?: templates.getValue(typeName), tree)
         added++
     }
 
@@ -110,4 +118,35 @@ fun patchMono(side: Side, key: Key, spec: List<Field>, field: String, write: (By
     val raw = o.currentData().copyOf()
     write(raw, mbParse(raw, spec).at.getValue(field))
     o.data = raw
+}
+
+/** Replaces one field of a MonoBehaviour with [bytes], which may differ in length from the old value. */
+fun spliceMono(side: Side, key: Key, spec: List<Field>, field: String, bytes: ByteArray) {
+    val o = side.obj.getValue(key)
+    val raw = o.currentData()
+    val at = mbParse(raw, spec).at.getValue(field)
+    val r = MbReader(raw, at)
+    r.read(spec.first { it.name == field }.kind)
+    o.data = raw.copyOfRange(0, at) + bytes + raw.copyOfRange(r.p, raw.size)
+}
+
+/** A string as a MonoBehaviour stores it: length, UTF-8 bytes, padding to 4 bytes. */
+fun monoString(value: String): ByteArray {
+    val bytes = value.toByteArray(Charsets.UTF_8)
+    val out = ByteArray((4 + bytes.size + 3) and 3.inv())
+    out.putInt(0, bytes.size)
+    bytes.copyInto(out, 4)
+    return out
+}
+
+/** An array of PPtrs into the same file, as a MonoBehaviour stores it. */
+fun monoPtrArray(pathIds: List<Long>): ByteArray {
+    val out = ByteArray(4 + 12 * pathIds.size)
+    out.putInt(0, pathIds.size)
+    pathIds.forEachIndexed { i, id -> out.putPtr(4 + 12 * i, 0, id) }
+    return out
+}
+
+fun ByteArray.putInt(at: Int, value: Int) {
+    for (i in 0 until 4) this[at + i] = (value shr (8 * i)).toByte()
 }

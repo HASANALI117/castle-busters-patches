@@ -35,6 +35,9 @@ object LegacySpecs {
         "_unitPrefab" to "ptr", "_newUnitPrefab" to "ptr", "projectileData" to "ptr",
     )
 
+    // The legacy script that swapped one sprite for Wolfie's other form.
+    val spriteSwapper = fields("_alternateSprite" to "ptr")
+
     // TrainerVisualData and EngineerVisualData: a name, the old icon, the redesigned icon.
     const val TRAINER_VISUAL_FIELDS = 3
     const val ENGINEER_VISUAL_FIELDS = 3
