@@ -80,7 +80,7 @@ class SerializedFile(val name: String, private val bytes: ByteArray, private val
         r.beI32() // metadata size, file size: 0 from format 22 on
         r.beI32()
         formatVersion = r.beI32()
-        require(formatVersion >= 22) { "$name: serialized file format $formatVersion is not supported (need 22 or later)" }
+        require(formatVersion == 22) { "$name: serialized file format $formatVersion is not supported (only 22)" }
         r.beI32() // data offset, also moved below
         require(r.u8() == 0) { "$name: big endian files are not supported" }
         reserved = r.bytes(3)

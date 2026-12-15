@@ -11,6 +11,7 @@ import app.castlebusters.generator.oldskins.portUnitRigs
 import app.castlebusters.generator.oldskins.spriteIndex
 import app.castlebusters.generator.unity.AssetBundle
 import app.castlebusters.generator.unity.TypeTreeDatabase
+import app.castlebusters.generator.unity.parseUnityVersion
 import util.buildBundleDelta
 import java.io.File
 import java.nio.file.Files
@@ -65,6 +66,10 @@ private fun port(target: File, targetData: File, legacy: File, legacyData: File,
     val legacySprites by lazy { spriteIndex(src) }
 
     var bundle = AssetBundle.load(target, trees)
+    val unity = bundle.files.first().unityVersion
+    if (parseUnityVersion(unity) > trees.newestVersion) {
+        println("warning: lzma.tpk has no class layouts for Unity $unity, which the target uses; the newest older ones are used")
+    }
     for (step in listOf<(Side) -> Unit>(
         { portUnitRigs(src, it, unitSpec, dump.spec("UnitVisual")) },
         { portEngineerSprites(src, legacySprites, it) },

@@ -16,6 +16,9 @@ class TypeTreeDatabase(tpk: ByteArray) {
     private val classVersions = HashMap<Int, List<Long>>()
     private val nodes: List<Node>
     private val strings: List<String>
+
+    /** The newest Unity version the package has layouts for. */
+    val newestVersion: Long
     private val cache = HashMap<Pair<Int, Long>, TypeTreeNode>()
 
     init {
@@ -40,7 +43,7 @@ class TypeTreeDatabase(tpk: ByteArray) {
 
         val r = LeReader(blob)
         r.i64() // creation time
-        repeat(r.i32()) { r.i64() } // versions
+        newestVersion = List(r.i32()) { r.i64() }.max()
         repeat(r.i32()) {
             val id = r.i32()
             val versions = ArrayList<Long>()
