@@ -42,6 +42,8 @@ java -jar morphe-desktop-*-all.jar patch -p patches-*.mpp -e "Old character desi
 - A patched app is signed with a different key, so a Play Store install has to be uninstalled first. This
   erases local data. Back up or link your progress before uninstalling.
 - Google sign-in features may not work in a re-signed app.
+- Morphe Manager shows the option that takes the 1.16.2 file only in Expert mode. In Simple mode the patch
+  stops with a message saying so.
 - The old designs do not turn their upper body to aim, and the selection outline follows the new
   silhouette.
 - Each game version needs its own delta. Other versions are refused until one is added.

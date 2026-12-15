@@ -34,10 +34,15 @@ val oldSkinsPatch = patch(
         title = "Castle Busters 1.16.2",
         description = "Castle Busters 1.16.2 as downloaded from APKMirror (.apkm), a 1.16.2 APK that contains " +
             "$DATAPACK, or that datapack.unity3d itself. The old art is copied from it; the patch ships none.",
-        required = true,
     )
 
     execute {
+        // Not a required option: managers that hide options would fail with a message that does not
+        // say what to do.
+        val legacyPath = legacyFile ?: throw PatchException(
+            "Pick the Castle Busters 1.16.2 file in this patch's options. Managers that hide patch " +
+                "options, such as Morphe in Simple mode, need to be switched to Expert mode first",
+        )
         val version = packageMetadata.versionName
         val delta = BundleDelta::class.java.getResourceAsStream("/app/castlebusters/patches/oldskins/datapack-$version.delta")
             ?: throw PatchException("Castle Busters $version is not supported")
@@ -48,7 +53,7 @@ val oldSkinsPatch = patch(
         val workDir = File(fileWorkspace, "oldskins").apply { mkdirs() }
         val rebuilt = File(workDir, "datapack.unity3d")
         try {
-            val legacy = legacyDatapack(File(legacyFile!!), workDir)
+            val legacy = legacyDatapack(File(legacyPath), workDir)
             delta.use { BundleDelta.apply(it, datapack, legacy, rebuilt) }
             Files.move(rebuilt.toPath(), datapack.toPath(), StandardCopyOption.REPLACE_EXISTING)
         } catch (e: IllegalArgumentException) {
