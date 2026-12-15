@@ -28,9 +28,17 @@ patches {
 // generatePatchesList task but never bundled into the APK.
 val patchListGeneratorClasspath = configurations.create("patchListGeneratorClasspath")
 
+// Tools that make the old designs' data for a game version. They run on the build machine
+// and are not part of the patches file.
+val generator: SourceSet = sourceSets.create("generator") {
+    compileClasspath += sourceSets["main"].output
+    runtimeClasspath += sourceSets["main"].output
+}
+
 dependencies {
     compileOnly(libs.gson)
     patchListGeneratorClasspath(libs.gson)
+    "generatorImplementation"(libs.xz)
 
     // Android API level 26 is the minimum API the patches are compiled for (see buildAndroid).
     signature(libs.android.api.signature) { artifact { type = "signature" } }

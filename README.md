@@ -74,5 +74,10 @@ See the [Morphe documentation](https://github.com/MorpheApp/morphe-documentation
 
 Licensed under the [GNU General Public License v3.0](LICENSE).
 
+The delta generator includes `lzma.tpk` from [UnityPy](https://github.com/K0lb3/UnityPy), Unity's class layouts in
+AssetRipper's TPK format, under the MIT License
+([notice](patches/src/generator/resources/app/castlebusters/generator/unity/lzma.tpk.LICENSE)). It runs on the build
+machine only and is not part of the patches file.
+
 This project is not affiliated with the developers or publishers of Castle Busters. It contains and distributes no
 game files.
