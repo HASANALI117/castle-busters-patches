@@ -10,17 +10,16 @@ plugins {
     alias(libs.plugins.animalsniffer)
 }
 
-group = "app.template"
+group = "app.castlebusters"
 
 patches {
-    // TODO: Update this section with your project details.
     about {
-        name = "UserXYZ Patches"
-        description = "Patches for apps I like"
-        source = "git@github.com:UserXYZ/morphe-patches.git"
-        author = "Awesome dev"
-        contact = "na"
-        website = "na"
+        name = "Castle Busters Patches"
+        description = "Morphe patches for the Android game Castle Busters"
+        source = "git@github.com:HASANALI117/castle-busters-patches.git"
+        author = "HASANALI117"
+        contact = "https://github.com/HASANALI117/castle-busters-patches/issues"
+        website = "https://github.com/HASANALI117/castle-busters-patches"
         license = "GPLv3"
     }
 }
