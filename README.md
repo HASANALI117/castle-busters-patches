@@ -13,14 +13,11 @@ Click the button below, or manually add this repo url to Morphe Manager: https:/
 ## Patches list
 
 <!-- PATCHES_START -->
+> **[v1.0.0](https://github.com/HASANALI117/castle-busters-patches/releases/tag/v1.0.0)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`main`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**2 patches** across **1 app**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
 
-| Patch | What it does |
-|---|---|
-| Old character designs | Restores the character designs from before the redesign: unit rigs and animations, unit card and quest icons, and engineer and trainer art. |
-| Disable Play license check | The official app closes when it was not installed from Google Play. A patched app never is, so every other patch needs this one. |
-
-Supported version: **1.24.0**.
-
+| # | App | Patches | Version | Package |
+|---|---|---|---|---|
+| 1 | [**Castle Busters**](PATCHES.md#castle-busters-comepicorocastleclashers) | 2 | `1.24.0` | [`com.epicoro.castleclashers`](https://play.google.com/store/apps/details?id=com.epicoro.castleclashers) |
 <!-- PATCHES_END -->
 
 ## Old character designs
