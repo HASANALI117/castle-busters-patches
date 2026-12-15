@@ -31,6 +31,11 @@ small binary delta (`datapack-<version>.delta`). The delta stores only the bytes
 object tables, so no art is stored in it. Both inputs and the result are checked against SHA-256 hashes, so a
 wrong file is refused rather than producing a broken app.
 
+The current game no longer has the two scripts that drove the old designs, so the patch also adds code to the
+game's 64-bit ARM library (`libil2cpp.so`) that does what they did (`libil2cpp-<version>.hooks`, built from
+[`patches/src/native/oldskins`](patches/src/native/oldskins)). The library is checked before it is changed, and a
+library from another build is refused.
+
 With [Morphe Desktop](https://github.com/MorpheApp/morphe-desktop) on the command line:
 
 ```
@@ -44,11 +49,14 @@ java -jar morphe-desktop-*-all.jar patch -p patches-*.mpp -e "Old character desi
 - Google sign-in features may not work in a re-signed app.
 - Morphe Manager shows the option that takes the 1.16.2 file only in Expert mode. In Simple mode the patch
   stops with a message saying so.
-- The old designs play their 1.16.2 animations (idle, weapon raise, firing, cheering, training) and turn their
-  upper body to aim. As in 1.16.2, they have no selection outline.
-- Some 1.16.2 effects came from scripts the current game no longer has, so they are missing: the jump-rope
-  prop, the in-air pose, arm IK, the aim's recoil kick and angle limits, and the 1.16.2 death effects. The MVP
-  cheer plays a normal cheer, and abilities play no animation.
+- The old designs behave as they did in 1.16.2: idle with arm IK, weapon raise, firing, the four cheers and the
+  MVP cheer, jump-rope training with the rope and the weapon put away, the in-air pose when picked up in the
+  castle, aiming that turns the upper body within the old angle limits, Wolfie's other form, and a death in
+  which the unit bursts into its parts. As in 1.16.2, they show no selection outline and no ability animation.
+- The patched app runs on 64-bit ARM devices only, since the code is added to that library. The patch leaves out
+  the 32-bit library, so a device that would use it cannot install the app.
+- Only the look changes. Where a unit can be hit, where its shots and flames start, and every other game value
+  stay the current game's.
 - Units added after the redesign have no old design and keep their current one.
 - Each game version needs its own delta. Other versions are refused until one is added.
 - If Morphe Desktop fails to sign with `JCE cannot authenticate the provider BC`, run it with an OpenJDK build
@@ -66,12 +74,24 @@ from the dump's type declarations (`// TypeDefIndex`) and field offset comments.
 ```
 
 The task ports the 1.16.2 art into the new version's datapack, builds the delta, and checks that applying it
-rebuilds that datapack. Add `-Pported=<file>` to keep the ported datapack. Then add the version to `Constants.kt`.
+rebuilds that datapack. Add `-Pported=<file>` to keep the ported datapack.
 
 The task prints a line per unit. A unit reported as `skipped` keeps its new design. Unity's class layouts come from
 `lzma.tpk`, taken from UnityPy. If the task warns that it has none for the version's Unity, replace it with the file
 from a newer UnityPy release. To check a change to the tool, regenerate 1.24.0: the delta must match the committed
 `datapack-1.24.0.delta` byte for byte.
+
+The code hooks need the new version's addresses: copy `patches/src/native/oldskins/il2cpp-1.24.0.h` to
+`il2cpp-<version>.h` and update every address, field offset and first instruction in it from the dump and the
+version's `libil2cpp.so`. Then build the hooks with the [Android NDK](https://developer.android.com/ndk) (found
+through `ANDROID_NDK_HOME` or the Android SDK, or given with `-Pndk=<directory>`):
+
+```
+./gradlew :patches:buildOldSkinsHooks -PgameVersion=<version>
+```
+
+This writes `libil2cpp-<version>.hooks` next to the delta. Both files are committed, so building the patches
+does not need the NDK. Then add the version to `Constants.kt`.
 
 ## Building locally
 
