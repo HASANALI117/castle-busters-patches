@@ -150,3 +150,6 @@ GEMINI.md
 .cursor/
 .gemini/
 .aider*
+
+# IDE compiler output
+bin/
