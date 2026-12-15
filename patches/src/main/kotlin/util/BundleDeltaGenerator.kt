@@ -27,8 +27,11 @@ import java.util.zip.GZIPOutputStream
 fun main(args: Array<String>) {
     require(args.size in 4..5) { "Usage: BundleDeltaGenerator <primary> <secondary> <target> <out.delta> [rebuilt]" }
     val (primaryFile, secondaryFile, targetFile, outFile) = args.map(::File)
-    val rebuiltFile = args.getOrNull(4)?.let(::File)
+    buildBundleDelta(primaryFile, secondaryFile, targetFile, outFile, args.getOrNull(4)?.let(::File))
+}
 
+/** Writes to [outFile] the delta that rebuilds [targetFile] from [primaryFile] and [secondaryFile]. */
+fun buildBundleDelta(primaryFile: File, secondaryFile: File, targetFile: File, outFile: File, rebuiltFile: File? = null) {
     val primary = readData(primaryFile)
     val secondary = readData(secondaryFile)
     val (targetBundle, target) = UnityFsBundle(targetFile).use { it to readData(it) }

@@ -81,6 +81,23 @@ tasks {
         })
     }
 
+    register<JavaExec>("generateOldSkinsDelta") {
+        description = "Ports the 1.16.2 character designs to a game version and builds its delta. " +
+            "Usage: -Ptarget=<new version .apkm> -Plegacy=<1.16.2 .apkm> -Pdump=<new version il2cpp.cs> -Pout=<file> [-Pported=<file>]"
+
+        dependsOn("generatorClasses")
+
+        classpath = generator.runtimeClasspath
+        mainClass.set("app.castlebusters.generator.GenerateOldSkinsKt")
+        maxHeapSize = "6g"
+        // Relative paths are taken from the repository root.
+        workingDir = rootDir
+        argumentProviders.add(CommandLineArgumentProvider {
+            listOf("target", "legacy", "dump", "out").map { project.property(it).toString() } +
+                listOfNotNull(project.findProperty("ported")?.toString())
+        })
+    }
+
     // Runs D8 on every class in the patches file (the patches and all bundled dependencies)
     // but outputs class files instead of dex, so the check sees the code as it runs on Android,
     // after D8 has replaced methods it backports such as List.of() and Optional.isEmpty().

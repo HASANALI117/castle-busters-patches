@@ -53,15 +53,16 @@ java -jar morphe-desktop-*-all.jar patch -p patches-*.mpp -e "Old character desi
 
 ### Adding a game version
 
-Build the delta from the new version's datapack, the 1.16.2 datapack and a datapack of the new version with the
-old designs ported in. The tooling that makes that last file is not part of this repo.
+A delta is built from the new version's APKM, the 1.16.2 APKM and `il2cpp.cs`, a C# dump of the new version made
+with [Il2CppInspectorRedux](https://github.com/LukeFZ/Il2CppInspectorRedux) from its `libil2cpp.so` and
+`global-metadata.dat`. Builds do not include the layouts of the game's scripts, so they are read from the dump.
 
 ```
-./gradlew :patches:generateBundleDelta -Pprimary=<new datapack> -Psecondary=<1.16.2 datapack> -Ptarget=<ported datapack> -Pout=patches/src/main/resources/app/castlebusters/patches/oldskins/datapack-<version>.delta
+./gradlew :patches:generateOldSkinsDelta -Ptarget=<new version .apkm> -Plegacy=<1.16.2 .apkm> -Pdump=<il2cpp.cs> -Pout=patches/src/main/resources/app/castlebusters/patches/oldskins/datapack-<version>.delta
 ```
 
-Then add the version to `Constants.kt`. The task applies the delta it built and checks that the result matches
-the target.
+The task ports the 1.16.2 art into the new version's datapack, builds the delta, and checks that applying it
+rebuilds that datapack. Add `-Pported=<file>` to keep the ported datapack. Then add the version to `Constants.kt`.
 
 ## Building locally
 
