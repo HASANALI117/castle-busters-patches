@@ -65,6 +65,8 @@ tasks {
         classpath = sourceSets["main"].runtimeClasspath
         mainClass.set("util.BundleDeltaGeneratorKt")
         maxHeapSize = "6g"
+        // Relative paths are taken from the repository root.
+        workingDir = rootDir
         argumentProviders.add(CommandLineArgumentProvider {
             listOf("primary", "secondary", "target", "out").map { project.property(it).toString() } +
                 listOfNotNull(project.findProperty("rebuilt")?.toString())
