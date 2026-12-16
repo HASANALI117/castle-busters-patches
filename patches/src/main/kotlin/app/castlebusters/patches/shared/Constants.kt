@@ -10,6 +10,11 @@ object Constants {
         packageName = "com.epicoro.castleclashers",
         apkFileType = ApkFileType.APKM,
         appIconColor = 0x008CCC,
-        targets = listOf(AppTarget(version = "1.24.0")),
+        targets = listOf(
+            AppTarget(
+                version = "1.24.0",
+                description = "Old character designs also need Castle Busters 1.16.2 (APKM from APKMirror) for the old art",
+            ),
+        ),
     )
 }
