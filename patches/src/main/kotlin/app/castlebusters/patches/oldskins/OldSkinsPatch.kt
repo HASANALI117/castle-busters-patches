@@ -38,7 +38,8 @@ val oldSkinsPatch = patch(
         key = "legacyFile",
         title = "Castle Busters 1.16.2",
         description = "Castle Busters 1.16.2 as downloaded from APKMirror (.apkm), a 1.16.2 APK that contains " +
-            "$DATAPACK, or that datapack.unity3d itself. The old art is copied from it; the patch ships none.",
+            "$DATAPACK, or that datapack.unity3d itself. The old art is copied from it; the patch ships none. " +
+            "Download it (BUNDLE) from https://www.apkmirror.com/apk/voodoo/castle-clashers/castle-clashers-1-16-2-release/",
     )
 
     execute {
