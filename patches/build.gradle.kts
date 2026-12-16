@@ -4,6 +4,8 @@ import com.android.tools.r8.D8Command
 import com.android.tools.r8.OutputMode
 import com.android.tools.r8.utils.ArchiveResourceProvider
 import ru.vyarus.gradle.plugin.animalsniffer.AnimalSniffer
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 plugins {
     // Fails the build if the patches file uses JDK APIs that do not exist on Android.
@@ -96,6 +98,53 @@ tasks {
             listOf("target", "legacy", "dump", "out").map { project.property(it).toString() } +
                 listOfNotNull(project.findProperty("ported")?.toString())
         })
+    }
+
+    // The old designs' code hooks for a game version, built from src/native/oldskins with Rust.
+    // The result is committed, so building the patches does not need Rust.
+    register("buildOldSkinsHooks") {
+        description = "Builds the old character designs' code hooks for a game version (needs rustup). " +
+            "Usage: -PgameVersion=<version, e.g. 1.24.0>"
+
+        val version = providers.gradleProperty("gameVersion")
+        val sources = file("src/native/oldskins")
+        val elf = layout.buildDirectory.file("oldskins-hooks/aarch64-unknown-none/release/oldskins-hooks")
+        val resources = file("src/main/resources/app/castlebusters/patches/oldskins")
+
+        doLast {
+            val game = sources.resolve("src/il2cpp-${version.get()}.rs")
+            require(game.isFile) { "No ${game.name}: the hooks are made for each game version" }
+            val cargo = ProcessBuilder("cargo", "build", "--release").directory(sources).redirectErrorStream(true)
+                .apply { environment()["GAME_VERSION"] = version.get() }.start()
+            val log = cargo.inputStream.bufferedReader().readText()
+            require(cargo.waitFor() == 0) { "cargo failed:\n$log" }
+
+            val bytes = elf.get().asFile.readBytes()
+            val data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+            fun field(section: Int, offset: Int) = data.getLong(0x28).toInt() + section * data.getShort(0x3A) + offset
+            fun offset(section: Int) = data.getLong(field(section, 0x18)).toInt()
+            fun size(section: Int) = data.getLong(field(section, 0x20)).toInt()
+            fun name(section: Int): String {
+                val start = offset(data.getShort(0x3E).toInt()) + data.getInt(field(section, 0))
+                return String(bytes, start, (start until bytes.size).first { bytes[it] == 0.toByte() } - start)
+            }
+            val sections = 0 until data.getShort(0x3C)
+            val loaded = sections.filter { data.getLong(field(it, 8)) and 2L != 0L }
+            require(loaded.map { name(it) } == listOf(".text")) { "The hooks have sections other than .text: ${loaded.map { name(it) }}" }
+            // The library loads anywhere, so an address stored as data would be wrong: the code may
+            // only refer to things relative to itself. These relocation types are those.
+            val relative = setOf(260, 261, 262, 273, 274, 275, 276, 277, 278, 279, 280, 282, 283, 284, 285, 286, 299)
+            val types = sections.filter { data.getInt(field(it, 4)) == 4 }
+                .flatMap { rela -> (0 until size(rela) / 24).map { data.getInt(offset(rela) + 24 * it + 8) } }
+            require(types.isNotEmpty() && types.all { it in relative }) {
+                "The hooks store addresses (ELF relocation types ${types.filterNot { it in relative }.toSet()})"
+            }
+            val text = loaded.single().let { bytes.copyOfRange(offset(it), offset(it) + size(it)) }
+            require(String(text, 0, 4) == "CBHK") { "The hooks do not start with their table" }
+            val out = File(resources, "libil2cpp-${version.get()}.hooks")
+            out.writeBytes(text)
+            println("wrote $out (${out.length()} bytes)")
+        }
     }
 
     // Runs D8 on every class in the patches file (the patches and all bundled dependencies)

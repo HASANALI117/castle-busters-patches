@@ -21,6 +21,9 @@ sealed interface Kind {
 data class Field(val name: String, val kind: Kind)
 
 class MbReader(private val b: ByteArray, var p: Int = 0) {
+    /** Where each PPtr read so far starts. */
+    val ptrAt = ArrayList<Int>()
+
     private fun need(n: Int) {
         if (p + n > b.size) throw IndexOutOfBoundsException("Read of $n bytes at $p past ${b.size}")
     }
@@ -66,7 +69,19 @@ class MbReader(private val b: ByteArray, var p: Int = 0) {
         return String(b, p, n, Charsets.UTF_8).also { p += n; align() }
     }
 
-    fun ptr(): Ptr = Ptr(i32(), i64())
+    fun ptr(): Ptr {
+        ptrAt += p
+        return Ptr(i32(), i64())
+    }
+
+    /** An AnimationCurve: its keyframes (time, value, slopes, weights: 28 bytes each), then three ints. */
+    private fun curve(): Int {
+        val keys = i32()
+        if (keys < 0 || keys > 100_000) throw IllegalStateException("Bad keyframe count $keys at ${p - 4}")
+        need(28 * keys + 12)
+        p += 28 * keys + 12
+        return keys
+    }
 
     /** A count, then elements; Unity writes byte[] and char[] this way too. */
     fun <T> array(element: () -> T): List<T> {
@@ -85,6 +100,8 @@ class MbReader(private val b: ByteArray, var p: Int = 0) {
             "bool" -> boolean()
             "ptr" -> ptr()
             "vec2" -> f32() to f32()
+            "vec3" -> Triple(f32(), f32(), f32())
+            "curve" -> curve()
             "ptr[]" -> array(::ptr)
             "float[]" -> array(::f32)
             "int[]" -> array(::i32)
@@ -108,8 +125,8 @@ fun mbHeader(raw: ByteArray): MbHeader {
     return MbHeader(gameObject, enabled, r.ptr(), r.string(), r.p)
 }
 
-/** Parsed fields and where each one starts, for patching in place. */
-class MbRecord(val values: Map<String, Any?>, val at: Map<String, Int>) {
+/** Parsed fields, where each one and each PPtr starts, for patching in place, and where they end. */
+class MbRecord(val values: Map<String, Any?>, val at: Map<String, Int>, val ptrAt: List<Int>, val end: Int) {
     operator fun get(field: String) = values[field]
     fun ptr(field: String) = values[field] as? Ptr
 }
@@ -123,7 +140,7 @@ fun mbParse(raw: ByteArray, spec: List<Field>, start: Int = mbHeader(raw).end): 
         at[field.name] = r.p
         values[field.name] = r.read(field.kind)
     }
-    return MbRecord(values, at)
+    return MbRecord(values, at, r.ptrAt, r.p)
 }
 
 /** Writes `<iq` (file id, path id) at [at], as struct.pack_into does. */

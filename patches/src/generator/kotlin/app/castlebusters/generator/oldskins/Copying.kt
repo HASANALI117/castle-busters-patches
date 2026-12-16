@@ -11,19 +11,45 @@ import app.castlebusters.generator.unity.pathId
 import app.castlebusters.generator.unity.pptr
 import app.castlebusters.generator.unity.walkPptrs
 import java.util.Locale
+import java.util.zip.CRC32
 
 internal fun fmt(pattern: String, vararg args: Any?): String = String.format(Locale.ROOT, pattern, *args)
 
-/** Adds objects to the target datapack, each typed like the first object of its class there. */
+/** Animator.StringToHash. */
+internal fun stringToHash(value: String): Long = CRC32().apply { update(value.toByteArray(Charsets.UTF_8)) }.value
+
+@Suppress("UNCHECKED_CAST")
+internal fun <T> deepCopy(value: T): T = when (value) {
+    is Map<*, *> -> LinkedHashMap<Any?, Any?>().also { m -> for ((k, v) in value) m[k] = deepCopy(v) } as T
+    is List<*> -> value.mapTo(ArrayList()) { deepCopy(it) } as T
+    is ByteArray -> value.copyOf() as T
+    else -> value
+}
+
+/**
+ * Adds objects to the target datapack, each typed like the first object of its class in the same
+ * file, or else in the datapack.
+ */
 open class Inserter(dst: Side) {
-    private val templates = HashMap<String, UnityObject>().apply { for (o in dst.bundle.objects) putIfAbsent(o.typeName, o) }
+    private val templates = HashMap<Any, UnityObject>().apply {
+        for (o in dst.bundle.objects) {
+            putIfAbsent(o.file to o.typeName, o)
+            putIfAbsent(o.typeName, o)
+        }
+    }
     var added = 0
         private set
     var textureBytes = 0L
         private set
 
     fun insert(sf: SerializedFile, pathId: Long, typeName: String, tree: Map<String, Any?>) {
-        sf.add(pathId, templates.getValue(typeName), tree)
+        sf.add(pathId, templates[sf to typeName] ?: templates.getValue(typeName), tree)
+        added++
+    }
+
+    /** Adds an object of type [typeId] holding [data] as it is, for objects without a layout (MonoBehaviours). */
+    fun insertRaw(sf: SerializedFile, pathId: Long, typeId: Int, data: ByteArray) {
+        sf.addRaw(pathId, typeId, data)
         added++
     }
 

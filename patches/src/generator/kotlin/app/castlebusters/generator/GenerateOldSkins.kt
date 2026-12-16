@@ -1,6 +1,7 @@
 package app.castlebusters.generator
 
 import app.castlebusters.generator.oldskins.Il2CppDump
+import app.castlebusters.generator.oldskins.LEGACY_SCRIPTS
 import app.castlebusters.generator.oldskins.LegacySpecs
 import app.castlebusters.generator.oldskins.Side
 import app.castlebusters.generator.oldskins.monoScripts
@@ -71,7 +72,7 @@ private fun port(target: File, targetData: File, legacy: File, legacyData: File,
         println("warning: lzma.tpk has no class layouts for Unity $unity, which the target uses; the newest older ones are used")
     }
     for (step in listOf<(Side) -> Unit>(
-        { portUnitRigs(src, it, unitSpec, dump.spec("UnitVisual")) },
+        { portUnitRigs(src, it, unitSpec, dump.spec("UnitVisual"), LEGACY_SCRIPTS.associateWith(dump::spec), targetScripts) },
         { portEngineerSprites(src, legacySprites, it) },
         { portTrainerIcons(src, legacySprites, it, dump.spec("TrainerVisualData").size) },
         { portEngineerIcons(src, legacySprites, it, dump.spec("EngineerVisualData").size) },
